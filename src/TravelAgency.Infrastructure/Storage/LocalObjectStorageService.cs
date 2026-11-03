@@ -20,7 +20,6 @@ public sealed class LocalObjectStorageService : IFileStorageService
         var directory = Path.GetDirectoryName(fullPath)!;
         Directory.CreateDirectory(directory);
 
-        // Потоковая запись с асинхронным буфером 64 КБ без загрузки в LOH
         await using var outputStream = new FileStream(
             fullPath,
             FileMode.Create,
@@ -36,10 +35,9 @@ public sealed class LocalObjectStorageService : IFileStorageService
     public Task<Stream> DownloadAsync(string storageKey, CancellationToken ct = default)
     {
         var fullPath = GetSafePhysicalPath(storageKey);
+
         if (!File.Exists(fullPath))
-        {
             throw new FileNotFoundException($"Объект с ключом '{storageKey}' не найден в бакете хранилища.");
-        }
 
         Stream stream = new FileStream(
             fullPath,
@@ -55,10 +53,10 @@ public sealed class LocalObjectStorageService : IFileStorageService
     public Task DeleteAsync(string storageKey, CancellationToken ct = default)
     {
         var fullPath = GetSafePhysicalPath(storageKey);
+
         if (File.Exists(fullPath))
-        {
             File.Delete(fullPath);
-        }
+
         return Task.CompletedTask;
     }
 
@@ -67,11 +65,8 @@ public sealed class LocalObjectStorageService : IFileStorageService
         var relativePath = storageKey.Replace('/', Path.DirectorySeparatorChar);
         var fullPath = Path.GetFullPath(Path.Combine(_bucketRootPath, relativePath));
 
-        // Защита от уязвимости Path Traversal (../../)
         if (!fullPath.StartsWith(_bucketRootPath, StringComparison.OrdinalIgnoreCase))
-        {
             throw new UnauthorizedAccessException("Недопустимый ключ объекта хранилища.");
-        }
 
         return fullPath;
     }

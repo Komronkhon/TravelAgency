@@ -54,7 +54,9 @@ public sealed class JwtProvider(IConfiguration configuration) : IJwtProvider
     public bool VerifyPassword(string password, string passwordHash)
     {
         var parts = passwordHash.Split('.');
-        if (parts.Length != 2) return false;
+
+        if (parts.Length != 2) 
+            return false;
 
         var salt = Convert.FromBase64String(parts[0]);
         var expectedHash = Convert.FromBase64String(parts[1]);

@@ -3,6 +3,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using TravelAgency.Application.Bookings;
 using TravelAgency.Application.Common.Diagnostics;
+using TravelAgency.Application.Documents;
 using TravelAgency.Application.Interfaces;
 using TravelAgency.Infrastructure.Authentication;
 using TravelAgency.Infrastructure.Documents;
@@ -33,6 +34,7 @@ public static class DependencyInjection
         services.AddScoped<IBookingApplicationService, BookingApplicationService>();
         services.AddSingleton<IFileStorageService, LocalObjectStorageService>();
         services.AddSingleton<IVoucherPdfGenerator, QuestPdfVoucherGenerator>();
+        services.AddScoped<IDocubinetApplicationService, DocubinetApplicationService>();
 
         services.AddStackExchangeRedisCache(options =>
         {

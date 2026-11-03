@@ -15,7 +15,7 @@ public sealed class Tour : BaseEntity
 
     private Tour() { }
 
-    private Tour(
+    public Tour(
         string title,
         string destination,
         decimal price,
