@@ -41,11 +41,10 @@ public sealed class DocubinetApplicationService(
     public async Task<Result<DocumentMetadataResponse>> GenerateBookingVoucherAsync(Guid bookingId, CancellationToken ct = default)
     {
         var booking = await bookingRepository.GetByIdAsync(bookingId, ct);
+
         if (booking is null || booking.Tour is null)
-        {
             return Result.Failure<DocumentMetadataResponse>(
                 Error.NotFound("Booking.NotFound", $"Бронь с ID '{bookingId}' не найдена."));
-        }
 
         var pdfBytes = pdfGenerator.GenerateVoucherPdf(booking, booking.Tour);
         var sha256 = Convert.ToHexStringLower(SHA256.HashData(pdfBytes));
@@ -80,9 +79,7 @@ public sealed class DocubinetApplicationService(
         CancellationToken ct = default)
     {
         if (!Enum.TryParse<DocumentCategory>(category, ignoreCase: true, out var docCategory))
-        {
             docCategory = DocumentCategory.PassportScan;
-        }
 
         using var bufferStream = new MemoryStream();
         await fileStream.CopyToAsync(bufferStream, ct);
@@ -114,11 +111,10 @@ public sealed class DocubinetApplicationService(
     public async Task<Result<FileDownloadResult>> DownloadDocumentAsync(Guid documentId, CancellationToken ct = default)
     {
         var doc = await documentRepository.GetByIdAsync(documentId, ct);
+
         if (doc is null)
-        {
             return Result.Failure<FileDownloadResult>(
                 Error.NotFound("Document.NotFound", $"Документ с ID '{documentId}' не найден в архиве Docubinet."));
-        }
 
         var stream = await fileStorage.DownloadAsync(doc.StorageKey, ct);
         return Result.Success(new FileDownloadResult(stream, doc.FileName, doc.ContentType));
