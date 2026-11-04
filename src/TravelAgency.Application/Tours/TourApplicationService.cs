@@ -24,11 +24,10 @@ public sealed class TourApplicationService(ITourRepository tourRepository) : ITo
     public async Task<Result<TourResponse>> GetByIdAsync(Guid id, CancellationToken ct = default)
     {
         var tour = await tourRepository.GetByIdAsync(id, ct);
+
         if (tour is null)
-        {
             return Result.Failure<TourResponse>(
                 Error.NotFound("Tour.NotFound", $"Тур с ID '{id}' не найден."));
-        }
 
         return Result.Success(MapToResponse(tour));
     }
@@ -36,22 +35,16 @@ public sealed class TourApplicationService(ITourRepository tourRepository) : ITo
     public async Task<Result<Guid>> CreateAsync(CreateTourRequest request, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(request.Title) || string.IsNullOrWhiteSpace(request.Destination))
-        {
             return Result.Failure<Guid>(
                 Error.Validation("Tour.EmptyFields", "Название и направление тура обязательны для заполнения."));
-        }
 
         if (request.Price <= 0)
-        {
             return Result.Failure<Guid>(
                 Error.Validation("Tour.InvalidPrice", "Цена тура должна быть строго больше нуля."));
-        }
 
         if (request.StartDate >= request.EndDate)
-        {
             return Result.Failure<Guid>(
                 Error.Validation("Tour.InvalidDates", "Дата начала тура должна быть раньше даты окончания."));
-        }
 
         var tour = new Tour(
             request.Title,
@@ -69,16 +62,13 @@ public sealed class TourApplicationService(ITourRepository tourRepository) : ITo
     {
         var tour = await tourRepository.GetByIdAsync(tourId, ct);
         if (tour is null)
-        {
             return Result.Failure<TourResponse>(
                 Error.NotFound("Tour.NotFound", $"Тур с ID '{tourId}' не найден."));
-        }
 
         var reserveResult = tour.ReserveSeats(seatsCount);
+
         if (reserveResult.IsFailure)
-        {
             return Result.Failure<TourResponse>(reserveResult.Error);
-        }
 
         await tourRepository.UpdateAsync(tour, ct);
         return Result.Success(MapToResponse(tour));

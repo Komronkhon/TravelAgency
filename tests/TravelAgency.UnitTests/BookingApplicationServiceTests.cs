@@ -1,59 +1,113 @@
 ﻿using FluentAssertions;
-using NSubstitute; // Или Moq, в зависимости от того, что подключено в проекте
+using NSubstitute;
+using System.Diagnostics.Metrics;
 using TravelAgency.Application.Bookings;
+using TravelAgency.Application.Common;
+using TravelAgency.Application.Common.Diagnostics;
 using TravelAgency.Application.Interfaces;
 using TravelAgency.Domain.Entities;
-using TravelAgency.Domain.Errors;
 using Xunit;
 
 namespace TravelAgency.UnitTests;
 
 public class BookingApplicationServiceTests
-
 {
     [Fact]
     public async Task ReserveSeatsAsync_WhenTourNotFound_ShouldReturnNotFoundError()
     {
-        // 1. Arrange (Подготовка заглушек)
-        // Создаем фальшивые (mock) репозитории, так как к реальной БД мы не подключаемся
         var tourRepositoryMock = Substitute.For<ITourRepository>();
         var bookingRepositoryMock = Substitute.For<IBookingRepository>();
-        var unitOfWorkMock = Substitute.For<IUnitOfWork>();
+        var meterFactoryMock = Substitute.For<IMeterFactory>();
+
+        meterFactoryMock
+            .Create(Arg.Any<MeterOptions>())
+            .Returns(new Meter("TravelAgency.Tests"));
+
+        var metrics = new TravelAgencyMetrics(meterFactoryMock);
 
         var nonExistentTourId = Guid.NewGuid();
 
-        // Программируем заглушку: если спросят тур по этому ID, верни null (тур не найден)
         tourRepositoryMock
             .GetByIdAsync(nonExistentTourId, Arg.Any<CancellationToken>())
             .Returns((Tour?)null);
 
-        // Создаем тестируемый сервис, передавая ему наши фальшивые репозитории через конструктор
         var service = new BookingApplicationService(
             tourRepositoryMock,
             bookingRepositoryMock,
-            unitOfWorkMock
+            metrics
         );
 
-        var request = new ReserveSeatsRequest(
+        var request = new CreateBookingRequest(
             TourId: nonExistentTourId,
             CustomerName: "Komronkhon",
-            CustomerEmail: "komron@example.com",
+            CustomerEmail: "koma@example.com",
             SeatsCount: 2
         );
 
-        // 2. Act (Действие)
-        var result = await service.ReserveSeatsAsync(request);
+        var result = await service.CreateBookingAsync(request);
 
-        // 3. Assert (Проверка)
-        // Проверяем, что результат неуспешный
         result.IsSuccess.Should().BeFalse();
-
-        // Проверяем, что ошибка имеет именно тип NotFound
         result.Error.Code.Should().Be("Tour.NotFound");
 
-        // Проверяем, что репозиторий бронирования НИКОГДА не вызывался на сохранение, так как тура не существует
         await bookingRepositoryMock
             .DidNotReceive()
             .AddAsync(Arg.Any<Booking>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task CreateBookingAsync_WhenTourHasAvailableSeats_ShouldDecreaseSeatsAndSaveBooking()
+    {
+        var tourRepositoryMock = Substitute.For<ITourRepository>();
+        var bookingRepositoryMock = Substitute.For<IBookingRepository>();
+
+        var meterFactoryMock = Substitute.For<IMeterFactory>();
+        meterFactoryMock
+            .Create(Arg.Any<MeterOptions>())
+            .Returns(new Meter("TravelAgency.Tests"));
+
+        var metrics = new TravelAgencyMetrics(meterFactoryMock);
+
+        var existingTour = new Tour(
+            title: "Imperial Dubai",
+            destination: "UAE",
+            price: 1000m,
+            availableSeats: 10,
+            startDate: DateTime.UtcNow.AddDays(10),
+            endDate: DateTime.UtcNow.AddDays(17)
+        );
+
+        tourRepositoryMock
+            .GetByIdAsync(existingTour.Id, Arg.Any<CancellationToken>())
+            .Returns(existingTour);
+
+        var service = new BookingApplicationService(
+            tourRepositoryMock,
+            bookingRepositoryMock,
+            metrics
+        );
+
+        var request = new CreateBookingRequest(
+            TourId: existingTour.Id,
+            CustomerName: "Komronkhon",
+            CustomerEmail: "koma@example.com",
+            SeatsCount: 2
+        );
+
+        var result = await service.CreateBookingAsync(request);
+
+        result.IsSuccess.Should().BeTrue();
+        existingTour.AvailableSeats.Should().Be(8);
+
+        await bookingRepositoryMock
+            .Received(1)
+            .AddAsync(Arg.Is<Booking>(b =>
+                b.TourId == existingTour.Id &&
+                b.SeatsCount == 2 &&
+                b.TotalPrice == 2000m),
+                Arg.Any<CancellationToken>());
+
+        await bookingRepositoryMock
+            .Received(1)
+            .SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 }
