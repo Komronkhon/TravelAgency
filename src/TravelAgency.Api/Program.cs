@@ -44,8 +44,6 @@ builder.Services.AddProblemDetails(options =>
 
 builder.Services.AddOpenApi();
 
-builder.Services.AddInfrastructure(builder.Configuration);
-
 builder.Services
     .AddApplication()
     .AddInfrastructure(builder.Configuration);

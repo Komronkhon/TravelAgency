@@ -10,6 +10,8 @@ using TravelAgency.Infrastructure.Documents;
 using TravelAgency.Infrastructure.Persistence;
 using TravelAgency.Infrastructure.Repositories;
 using TravelAgency.Infrastructure.Storage;
+using TravelAgency.Infrastructure.Messaging;
+using MassTransit;
 
 namespace TravelAgency.Infrastructure;
 
@@ -44,6 +46,30 @@ public static class DependencyInjection
         services.AddScoped<TourRepository>();
         services.AddScoped<ITourRepository, CachedTourRepository>();
         services.AddSingleton<TravelAgencyMetrics>();
+
+        services.AddScoped<IEventBus, MassTransitEventBus>();
+
+        services.AddMassTransit(busConfigurator =>
+        {
+            busConfigurator.SetKebabCaseEndpointNameFormatter();
+
+            busConfigurator.AddConsumer<GenerateVoucherOnBookingCreatedConsumer>();
+
+            busConfigurator.UsingRabbitMq((context, cfg) =>
+            {
+                var rabbitHost = configuration["RabbitMq:Host"] ?? "localhost";
+                var rabbitUser = configuration["RabbitMq:Username"] ?? "admin";
+                var rabbitPass = configuration["RabbitMq:Password"] ?? "admin";
+
+                cfg.Host(rabbitHost, "/", h =>
+                {
+                    h.Username(rabbitUser);
+                    h.Password(rabbitPass);
+                });
+                cfg.UseMessageRetry(r => r.Interval(3, TimeSpan.FromSeconds(2)));
+                cfg.ConfigureEndpoints(context);
+            });
+        });
 
         return services;
     }

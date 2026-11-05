@@ -32,7 +32,8 @@ public interface IBookingApplicationService
 public sealed class BookingApplicationService(
     ITourRepository tourRepository,
     IBookingRepository bookingRepository,
-    TravelAgencyMetrics metrics) : IBookingApplicationService
+    TravelAgencyMetrics metrics,
+    IEventBus eventBus) : IBookingApplicationService
 {
     public async Task<Result<BookingResponse>> CreateBookingAsync(CreateBookingRequest request, CancellationToken ct = default)
     {
@@ -52,6 +53,13 @@ public sealed class BookingApplicationService(
         {
             await bookingRepository.AddAsync(booking, ct);
             await bookingRepository.SaveChangesAsync(ct);
+            await eventBus.PublishAsync(
+                new BookingCreatedEvent(
+                    booking.Id,
+                    booking.TourId,
+                    booking.CustomerEmail,
+                    booking.CreatedAtUtc),
+                ct);
             metrics.RecordBookingCreated(tour.Title, booking.SeatsCount, booking.TotalPrice);
         }
         catch (Exception ex) when (ex.GetType().Name == "DbUpdateConcurrencyException")

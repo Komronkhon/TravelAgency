@@ -25,3 +25,13 @@ services:
     depends_on:
       - loki
       - prometheus
+
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: travelagency-rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: admin
+      RABBITMQ_DEFAULT_PASS: admin

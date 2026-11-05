@@ -18,6 +18,7 @@ public class BookingApplicationServiceTests
         var tourRepositoryMock = Substitute.For<ITourRepository>();
         var bookingRepositoryMock = Substitute.For<IBookingRepository>();
         var meterFactoryMock = Substitute.For<IMeterFactory>();
+        var eventBusMock = Substitute.For<IEventBus>();
 
         meterFactoryMock
             .Create(Arg.Any<MeterOptions>())
@@ -34,7 +35,8 @@ public class BookingApplicationServiceTests
         var service = new BookingApplicationService(
             tourRepositoryMock,
             bookingRepositoryMock,
-            metrics
+            metrics,
+            eventBusMock
         );
 
         var request = new CreateBookingRequest(
@@ -59,7 +61,7 @@ public class BookingApplicationServiceTests
     {
         var tourRepositoryMock = Substitute.For<ITourRepository>();
         var bookingRepositoryMock = Substitute.For<IBookingRepository>();
-
+        var eventBusMock = Substitute.For<IEventBus>();
         var meterFactoryMock = Substitute.For<IMeterFactory>();
         meterFactoryMock
             .Create(Arg.Any<MeterOptions>())
@@ -83,7 +85,8 @@ public class BookingApplicationServiceTests
         var service = new BookingApplicationService(
             tourRepositoryMock,
             bookingRepositoryMock,
-            metrics
+            metrics,
+            eventBusMock
         );
 
         var request = new CreateBookingRequest(
@@ -109,5 +112,11 @@ public class BookingApplicationServiceTests
         await bookingRepositoryMock
             .Received(1)
             .SaveChangesAsync(Arg.Any<CancellationToken>());
+
+        await eventBusMock
+            .Received(1)
+            .PublishAsync(
+                Arg.Is<BookingCreatedEvent>(e => e.TourId == existingTour.Id),
+                Arg.Any<CancellationToken>());
     }
 }
