@@ -1,8 +1,3 @@
-﻿namespace TravelAgency.Domain.Enums;
+namespace TravelAgency.Domain.Enums;
 
-public enum UserRole
-{
-    Customer = 1, 
-    Agent = 2,
-    Admin = 3
-}
+public enum UserRole { Customer = 1, Agent = 2, Admin = 3 }

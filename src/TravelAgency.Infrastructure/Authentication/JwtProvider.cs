@@ -1,4 +1,4 @@
-﻿using System.IdentityModel.Tokens.Jwt;
+using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
@@ -11,57 +11,44 @@ namespace TravelAgency.Infrastructure.Authentication;
 
 public sealed class JwtProvider(IConfiguration configuration) : IJwtProvider
 {
+    private const int Iterations = 100_000;
+    private const int HashSize = 32;
+
     public string GenerateAccessToken(User user)
     {
-        var secretKey = configuration["JwtSettings:SecretKey"]!;
-        var issuer = configuration["JwtSettings:Issuer"]!;
-        var audience = configuration["JwtSettings:Audience"]!;
-
-        var claims = new List<Claim>
-        {
-            new(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
-            new(JwtRegisteredClaimNames.Email, user.Email),
-            new(ClaimTypes.Name, user.FullName),
-            new(ClaimTypes.Role, user.Role.ToString())
-        };
-
-        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secretKey));
-        var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
-
+        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(configuration["JwtSettings:SecretKey"]!));
         var token = new JwtSecurityToken(
-            issuer: issuer,
-            audience: audience,
-            claims: claims,
+            issuer: configuration["JwtSettings:Issuer"],
+            audience: configuration["JwtSettings:Audience"],
+            claims:
+            [
+                new(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
+                new(JwtRegisteredClaimNames.Email, user.Email),
+                new(ClaimTypes.Name, user.FullName),
+                new(ClaimTypes.Role, user.Role.ToString())
+            ],
             expires: DateTime.UtcNow.AddMinutes(30),
-            signingCredentials: credentials);
+            signingCredentials: new SigningCredentials(key, SecurityAlgorithms.HmacSha256));
 
         return new JwtSecurityTokenHandler().WriteToken(token);
     }
 
-    public string GenerateRefreshToken()
-    {
-        var randomBytes = RandomNumberGenerator.GetBytes(64);
-        return Convert.ToBase64String(randomBytes);
-    }
+    public string GenerateRefreshToken() => Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
 
     public string HashPassword(string password)
     {
         var salt = RandomNumberGenerator.GetBytes(16);
-        var hash = Rfc2898DeriveBytes.Pbkdf2(password, salt, 100_000, HashAlgorithmName.SHA256, 32);
-        return $"{Convert.ToBase64String(salt)}.{Convert.ToBase64String(hash)}";
+        return $"{Convert.ToBase64String(salt)}.{Convert.ToBase64String(Pbkdf2(password, salt))}";
     }
 
     public bool VerifyPassword(string password, string passwordHash)
     {
         var parts = passwordHash.Split('.');
-
-        if (parts.Length != 2) 
-            return false;
-
-        var salt = Convert.FromBase64String(parts[0]);
-        var expectedHash = Convert.FromBase64String(parts[1]);
-        var actualHash = Rfc2898DeriveBytes.Pbkdf2(password, salt, 100_000, HashAlgorithmName.SHA256, 32);
-
-        return CryptographicOperations.FixedTimeEquals(actualHash, expectedHash);
+        return parts.Length == 2 && CryptographicOperations.FixedTimeEquals(
+            Pbkdf2(password, Convert.FromBase64String(parts[0])),
+            Convert.FromBase64String(parts[1]));
     }
+
+    private static byte[] Pbkdf2(string password, byte[] salt) =>
+        Rfc2898DeriveBytes.Pbkdf2(password, salt, Iterations, HashAlgorithmName.SHA256, HashSize);
 }

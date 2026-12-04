@@ -5,22 +5,11 @@ using TravelAgency.Domain.Entities;
 
 namespace TravelAgency.Application.Bookings;
 
-public sealed record CreateBookingRequest(
-    Guid TourId,
-    string CustomerName,
-    string CustomerEmail,
-    int SeatsCount);
+public sealed record CreateBookingRequest(Guid TourId, string CustomerName, string CustomerEmail, int SeatsCount);
 
 public sealed record BookingResponse(
-    Guid Id,
-    Guid TourId,
-    string TourTitle,
-    string CustomerName,
-    string CustomerEmail,
-    int SeatsCount,
-    decimal TotalPrice,
-    string Status,
-    DateTime CreatedAtUtc);
+    Guid Id, Guid TourId, string TourTitle, string CustomerName, string CustomerEmail,
+    int SeatsCount, decimal TotalPrice, string Status, DateTime CreatedAtUtc);
 
 public interface IBookingApplicationService
 {
@@ -38,57 +27,41 @@ public sealed class BookingApplicationService(
     public async Task<Result<BookingResponse>> CreateBookingAsync(CreateBookingRequest request, CancellationToken ct = default)
     {
         var tour = await tourRepository.GetByIdAsync(request.TourId, ct);
-
         if (tour is null)
             return Result.Failure<BookingResponse>(Error.NotFound("Tour.NotFound", $"Тур с ID '{request.TourId}' не найден."));
 
         var bookingResult = Booking.Create(tour, request.CustomerName, request.CustomerEmail, request.SeatsCount);
-
         if (bookingResult.IsFailure)
             return Result.Failure<BookingResponse>(bookingResult.Error);
 
         var booking = bookingResult.Value;
-
         try
         {
             await bookingRepository.AddAsync(booking, ct);
             await bookingRepository.SaveChangesAsync(ct);
-            await eventBus.PublishAsync(
-                new BookingCreatedEvent(
-                    booking.Id,
-                    booking.TourId,
-                    booking.CustomerEmail,
-                    booking.CreatedAtUtc),
-                ct);
+            await eventBus.PublishAsync(new BookingCreatedEvent(booking.Id, booking.TourId, booking.CustomerEmail, booking.CreatedAtUtc), ct);
             metrics.RecordBookingCreated(tour.Title, booking.SeatsCount, booking.TotalPrice);
         }
+        // Application не зависит от EF Core, поэтому исключение распознаётся по имени типа.
         catch (Exception ex) when (ex.GetType().Name == "DbUpdateConcurrencyException")
         {
-            return Result.Failure<BookingResponse>(
-                Error.Conflict(
-                    "Booking.ConcurrencyConflict",
-                    "Кто-то другой только что выкупил места в этом туре параллельно с вами. Пожалуйста, повторите попытку."));
+            return Result.Failure<BookingResponse>(Error.Conflict(
+                "Booking.ConcurrencyConflict",
+                "Кто-то другой только что выкупил места в этом туре параллельно с вами. Пожалуйста, повторите попытку."));
         }
 
-        return Result.Success(MapToResponse(booking, tour.Title));
+        return Result.Success(ToResponse(booking, tour.Title));
     }
 
-    public async Task<Result<BookingResponse>> GetByIdAsync(Guid id, CancellationToken ct = default)
-    {
-        var booking = await bookingRepository.GetByIdAsync(id, ct);
+    public async Task<Result<BookingResponse>> GetByIdAsync(Guid id, CancellationToken ct = default) =>
+        await bookingRepository.GetByIdAsync(id, ct) is { } booking
+            ? Result.Success(ToResponse(booking))
+            : Result.Failure<BookingResponse>(Error.NotFound("Booking.NotFound", $"Бронь с ID '{id}' не найдена."));
 
-        if (booking is null)
-            return Result.Failure<BookingResponse>(Error.NotFound("Booking.NotFound", $"Бронь с ID '{id}' не найдена."));
+    public async Task<IReadOnlyList<BookingResponse>> GetByEmailAsync(string email, CancellationToken ct = default) =>
+        (await bookingRepository.GetByCustomerEmailAsync(email, ct)).Select(b => ToResponse(b)).ToList();
 
-        return Result.Success(MapToResponse(booking, booking.Tour?.Title ?? string.Empty));
-    }
-
-    public async Task<IReadOnlyList<BookingResponse>> GetByEmailAsync(string email, CancellationToken ct = default)
-    {
-        var bookings = await bookingRepository.GetByCustomerEmailAsync(email, ct);
-        return bookings.Select(b => MapToResponse(b, b.Tour?.Title ?? string.Empty)).ToList();
-    }
-
-    private static BookingResponse MapToResponse(Booking b, string tourTitle) =>
-        new(b.Id, b.TourId, tourTitle, b.CustomerName, b.CustomerEmail, b.SeatsCount, b.TotalPrice, b.Status.ToString(), b.CreatedAtUtc);
+    private static BookingResponse ToResponse(Booking b, string? tourTitle = null) =>
+        new(b.Id, b.TourId, tourTitle ?? b.Tour?.Title ?? string.Empty, b.CustomerName, b.CustomerEmail,
+            b.SeatsCount, b.TotalPrice, b.Status.ToString(), b.CreatedAtUtc);
 }

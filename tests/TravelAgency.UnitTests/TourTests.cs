@@ -1,41 +1,28 @@
-﻿using TravelAgency.Domain.Entities;
-using Xunit;
 using FluentAssertions;
+using TravelAgency.Domain.Entities;
 
 namespace TravelAgency.UnitTests;
 
 public class TourTests
 {
+    private static Tour CreateTour(int seats) =>
+        new("Dubai Safari", "UAE", 500m, seats, DateTime.UtcNow.AddDays(5), DateTime.UtcNow.AddDays(10));
+
     [Fact]
     public void ReserveSeats_WhenRequestedSeatsExceedAvailable_ShouldReturnFailure()
     {
-        var tour = new Tour(
-            title: "Dubai Safari",
-            destination: "UAE",
-            price: 500m,
-            availableSeats: 3,
-            startDate: DateTime.UtcNow.AddDays(5),
-            endDate: DateTime.UtcNow.AddDays(10)
-        );
+        var tour = CreateTour(3);
 
-        var result = tour.ReserveSeats(5);
-        result.IsSuccess.Should().BeFalse();
+        tour.ReserveSeats(5).IsSuccess.Should().BeFalse();
         tour.AvailableSeats.Should().Be(3);
     }
 
     [Fact]
     public void ReserveSeats_WhenValidSeatsProvided_ShouldDecreaseAvailableSeatsAndReturnSuccess()
     {
-        var tour = new Tour(
-            title: "Dubai Safari",
-            destination: "UAE",
-            price: 500m,
-            availableSeats: 5,
-            startDate: DateTime.UtcNow.AddDays(5),
-            endDate: DateTime.UtcNow.AddDays(10)
-        );
-        var result = tour.ReserveSeats(2);
-        result.IsSuccess.Should().BeTrue();
+        var tour = CreateTour(5);
+
+        tour.ReserveSeats(2).IsSuccess.Should().BeTrue();
         tour.AvailableSeats.Should().Be(3);
     }
 }

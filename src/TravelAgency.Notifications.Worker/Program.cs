@@ -2,32 +2,22 @@ using MassTransit;
 using TravelAgency.Notifications.Worker;
 
 var builder = Host.CreateApplicationBuilder(args);
+var config = builder.Configuration;
 
-builder.Services.AddMassTransit(busConfigurator =>
+builder.Services.AddMassTransit(bus =>
 {
-    busConfigurator.SetKebabCaseEndpointNameFormatter();
-
-    // Регистрируем наш Consumer уведомлений
-    busConfigurator.AddConsumer<SendNotificationOnBookingCreatedConsumer>();
-
-    busConfigurator.UsingRabbitMq((context, cfg) =>
+    bus.SetKebabCaseEndpointNameFormatter();
+    bus.AddConsumer<SendNotificationOnBookingCreatedConsumer>();
+    bus.UsingRabbitMq((context, cfg) =>
     {
-        var rabbitHost = builder.Configuration["RabbitMq:Host"] ?? "localhost";
-        var rabbitUser = builder.Configuration["RabbitMq:Username"] ?? "travelagency";
-        var rabbitPass = builder.Configuration["RabbitMq:Password"] ?? "travelagency123";
-
-        cfg.Host(rabbitHost, "/", h =>
+        cfg.Host(config["RabbitMq:Host"] ?? "localhost", "/", h =>
         {
-            h.Username(rabbitUser);
-            h.Password(rabbitPass);
+            h.Username(config["RabbitMq:Username"] ?? "admin");
+            h.Password(config["RabbitMq:Password"] ?? "admin");
         });
-
         cfg.UseMessageRetry(r => r.Interval(3, TimeSpan.FromSeconds(2)));
-
-        // MassTransit создаст ОТДЕЛЬНУЮ очередь send-notification-on-booking-created
         cfg.ConfigureEndpoints(context);
     });
 });
 
-var host = builder.Build();
-host.Run();
+builder.Build().Run();

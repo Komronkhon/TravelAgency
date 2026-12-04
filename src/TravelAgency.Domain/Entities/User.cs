@@ -1,4 +1,4 @@
-﻿using TravelAgency.Domain.Common;
+using TravelAgency.Domain.Common;
 using TravelAgency.Domain.Enums;
 
 namespace TravelAgency.Domain.Entities;
@@ -24,9 +24,6 @@ public sealed class User : BaseEntity
         CreatedAtUtc = DateTime.UtcNow;
     }
 
-    public void SetRefreshToken(string refreshToken, DateTime expiryTimeUtc)
-    {
-        RefreshToken = refreshToken;
-        RefreshTokenExpiryTimeUtc = expiryTimeUtc;
-    }
+    public void SetRefreshToken(string refreshToken, DateTime expiryTimeUtc) =>
+        (RefreshToken, RefreshTokenExpiryTimeUtc) = (refreshToken, expiryTimeUtc);
 }

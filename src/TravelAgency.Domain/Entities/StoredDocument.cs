@@ -1,4 +1,4 @@
-﻿using TravelAgency.Domain.Common;
+using TravelAgency.Domain.Common;
 using TravelAgency.Domain.Enums;
 
 namespace TravelAgency.Domain.Entities;
@@ -12,20 +12,13 @@ public sealed class StoredDocument : BaseEntity
     public string StorageKey { get; private set; } = string.Empty;
     public string Sha256Checksum { get; private set; } = string.Empty;
     public DocumentCategory Category { get; private set; }
-    public DateTime UploadedAtUtc { get; private set; }
-
+    public DateTime UploadedAtUtc { get; private set; } = DateTime.UtcNow;
     public Booking? Booking { get; private set; }
 
     private StoredDocument() { }
 
-    public StoredDocument(
-        Guid? bookingId,
-        string fileName,
-        string contentType,
-        long sizeInBytes,
-        string storageKey,
-        string sha256Checksum,
-        DocumentCategory category)
+    public StoredDocument(Guid? bookingId, string fileName, string contentType, long sizeInBytes,
+        string storageKey, string sha256Checksum, DocumentCategory category)
     {
         BookingId = bookingId;
         FileName = fileName;
@@ -34,6 +27,5 @@ public sealed class StoredDocument : BaseEntity
         StorageKey = storageKey;
         Sha256Checksum = sha256Checksum;
         Category = category;
-        UploadedAtUtc = DateTime.UtcNow;
     }
 }

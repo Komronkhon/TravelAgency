@@ -1,7 +1,6 @@
-﻿namespace TravelAgency.Application.Interfaces;
+namespace TravelAgency.Application.Interfaces;
 
 public interface IEventBus
 {
-    Task PublishAsync<TEvent>(TEvent message, CancellationToken ct = default)
-        where TEvent : class;
+    Task PublishAsync<TEvent>(TEvent message, CancellationToken ct = default) where TEvent : class;
 }

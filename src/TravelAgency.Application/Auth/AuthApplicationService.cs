@@ -17,9 +17,7 @@ public interface IAuthApplicationService
     Task<Result<AuthResponse>> RefreshTokenAsync(RefreshTokenRequest request, CancellationToken ct = default);
 }
 
-public sealed class AuthApplicationService(
-    IUserRepository userRepository,
-    IJwtProvider jwtProvider) : IAuthApplicationService
+public sealed class AuthApplicationService(IUserRepository userRepository, IJwtProvider jwtProvider) : IAuthApplicationService
 {
     public async Task<Result<AuthResponse>> RegisterAsync(RegisterRequest request, CancellationToken ct = default)
     {
@@ -29,61 +27,41 @@ public sealed class AuthApplicationService(
         if (string.IsNullOrWhiteSpace(request.Password) || request.Password.Length < 6)
             return Result.Failure<AuthResponse>(Error.Validation("Auth.WeakPassword", "Пароль должен содержать минимум 6 символов."));
 
-        var existingUser = await userRepository.GetByEmailAsync(request.Email, ct);
-        if (existingUser is not null)
+        if (await userRepository.GetByEmailAsync(request.Email, ct) is not null)
             return Result.Failure<AuthResponse>(Error.Conflict("Auth.EmailExists", "Пользователь с таким Email уже зарегистрирован."));
 
         if (!Enum.TryParse<UserRole>(request.Role, ignoreCase: true, out var role))
-        {
             role = UserRole.Customer;
-        }
 
-        var passwordHash = jwtProvider.HashPassword(request.Password);
-        var user = new User(request.FullName, request.Email, passwordHash, role);
-
-        var accessToken = jwtProvider.GenerateAccessToken(user);
-        var refreshToken = jwtProvider.GenerateRefreshToken();
-        user.SetRefreshToken(refreshToken, DateTime.UtcNow.AddDays(7));
-
+        var user = new User(request.FullName, request.Email, jwtProvider.HashPassword(request.Password), role);
         await userRepository.AddAsync(user, ct);
-        await userRepository.SaveChangesAsync(ct);
-
-        return Result.Success(new AuthResponse(accessToken, refreshToken, user.Email, user.Role.ToString()));
+        return await IssueTokensAsync(user, ct);
     }
 
     public async Task<Result<AuthResponse>> LoginAsync(LoginRequest request, CancellationToken ct = default)
     {
         var user = await userRepository.GetByEmailAsync(request.Email, ct);
         if (user is null || !jwtProvider.VerifyPassword(request.Password, user.PasswordHash))
-        {
-            return Result.Failure<AuthResponse>(
-                Error.Validation("Auth.InvalidCredentials", "Неверный Email или пароль."));
-        }
+            return Result.Failure<AuthResponse>(Error.Validation("Auth.InvalidCredentials", "Неверный Email или пароль."));
 
-        var accessToken = jwtProvider.GenerateAccessToken(user);
-        var refreshToken = jwtProvider.GenerateRefreshToken();
-        user.SetRefreshToken(refreshToken, DateTime.UtcNow.AddDays(7));
-
-        await userRepository.SaveChangesAsync(ct);
-
-        return Result.Success(new AuthResponse(accessToken, refreshToken, user.Email, user.Role.ToString()));
+        return await IssueTokensAsync(user, ct);
     }
 
     public async Task<Result<AuthResponse>> RefreshTokenAsync(RefreshTokenRequest request, CancellationToken ct = default)
     {
         var user = await userRepository.GetByRefreshTokenAsync(request.RefreshToken, ct);
         if (user is null || user.RefreshTokenExpiryTimeUtc <= DateTime.UtcNow)
-        {
-            return Result.Failure<AuthResponse>(
-                Error.Validation("Auth.InvalidRefreshToken", "Refresh-токен недействителен или истёк."));
-        }
+            return Result.Failure<AuthResponse>(Error.Validation("Auth.InvalidRefreshToken", "Refresh-токен недействителен или истёк."));
 
-        var newAccessToken = jwtProvider.GenerateAccessToken(user);
-        var newRefreshToken = jwtProvider.GenerateRefreshToken();
-        user.SetRefreshToken(newRefreshToken, DateTime.UtcNow.AddDays(7));
+        return await IssueTokensAsync(user, ct);
+    }
 
+    private async Task<Result<AuthResponse>> IssueTokensAsync(User user, CancellationToken ct)
+    {
+        var accessToken = jwtProvider.GenerateAccessToken(user);
+        var refreshToken = jwtProvider.GenerateRefreshToken();
+        user.SetRefreshToken(refreshToken, DateTime.UtcNow.AddDays(7));
         await userRepository.SaveChangesAsync(ct);
-
-        return Result.Success(new AuthResponse(newAccessToken, newRefreshToken, user.Email, user.Role.ToString()));
+        return Result.Success(new AuthResponse(accessToken, refreshToken, user.Email, user.Role.ToString()));
     }
 }

@@ -6,35 +6,23 @@ public sealed class TravelAgencyMetrics
 {
     public const string MeterName = "TravelAgency.BusinessMetrics";
 
-    private readonly Counter<long> _bookingsCreatedCounter;
-    private readonly Counter<long> _seatsReservedCounter;
-    private readonly Histogram<double> _bookingRevenueHistogram;
+    private readonly Counter<long> _bookingsCreated;
+    private readonly Counter<long> _seatsReserved;
+    private readonly Histogram<double> _revenue;
 
     public TravelAgencyMetrics(IMeterFactory meterFactory)
     {
         var meter = meterFactory.Create(MeterName);
-
-        _bookingsCreatedCounter = meter.CreateCounter<long>(
-            "travelagency.bookings.created",
-            unit: "{booking}",
-            description: "Общее количество успешно созданных броней");
-
-        _seatsReservedCounter = meter.CreateCounter<long>(
-            "travelagency.seats.reserved",
-            unit: "{seat}",
-            description: "Общее количество забронированных мест в турах");
-
-        _bookingRevenueHistogram = meter.CreateHistogram<double>(
-            "travelagency.bookings.revenue_usd",
-            unit: "USD",
-            description: "Распределение выручки по созданным броням в USD");
+        _bookingsCreated = meter.CreateCounter<long>("travelagency.bookings.created", "{booking}", "Общее количество успешно созданных броней");
+        _seatsReserved = meter.CreateCounter<long>("travelagency.seats.reserved", "{seat}", "Общее количество забронированных мест в турах");
+        _revenue = meter.CreateHistogram<double>("travelagency.bookings.revenue_usd", "USD", "Распределение выручки по созданным броням в USD");
     }
 
     public void RecordBookingCreated(string tourTitle, int seatsCount, decimal totalPrice)
     {
         var tag = new KeyValuePair<string, object?>("tour.title", tourTitle);
-        _bookingsCreatedCounter.Add(1, tag);
-        _seatsReservedCounter.Add(seatsCount, tag);
-        _bookingRevenueHistogram.Record((double)totalPrice, tag);
+        _bookingsCreated.Add(1, tag);
+        _seatsReserved.Add(seatsCount, tag);
+        _revenue.Record((double)totalPrice, tag);
     }
 }

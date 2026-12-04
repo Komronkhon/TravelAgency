@@ -1,73 +1,41 @@
-﻿using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Configuration;
 using TravelAgency.Application.Interfaces;
 
 namespace TravelAgency.Infrastructure.Storage;
 
 public sealed class LocalObjectStorageService : IFileStorageService
 {
-    private readonly string _bucketRootPath;
+    private const int BufferSize = 65536;
+    private readonly string _root;
 
     public LocalObjectStorageService(IConfiguration configuration)
     {
-        var configuredPath = configuration["StorageSettings:BucketPath"] ?? "App_Data/DocubinetBucket";
-        _bucketRootPath = Path.GetFullPath(configuredPath);
-        Directory.CreateDirectory(_bucketRootPath);
+        _root = Path.GetFullPath(configuration["StorageSettings:BucketPath"] ?? "App_Data/DocubinetBucket");
+        Directory.CreateDirectory(_root);
     }
 
-    public async Task<string> UploadAsync(Stream fileStream, string storageKey, string contentType, CancellationToken ct = default)
+    public async Task UploadAsync(Stream fileStream, string storageKey, string contentType, CancellationToken ct = default)
     {
-        var fullPath = GetSafePhysicalPath(storageKey);
-        var directory = Path.GetDirectoryName(fullPath)!;
-        Directory.CreateDirectory(directory);
-
-        await using var outputStream = new FileStream(
-            fullPath,
-            FileMode.Create,
-            FileAccess.Write,
-            FileShare.None,
-            bufferSize: 65536,
-            useAsync: true);
-
-        await fileStream.CopyToAsync(outputStream, ct);
-        return storageKey;
+        var path = GetSafePath(storageKey);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await using var output = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, BufferSize, useAsync: true);
+        await fileStream.CopyToAsync(output, ct);
     }
 
     public Task<Stream> DownloadAsync(string storageKey, CancellationToken ct = default)
     {
-        var fullPath = GetSafePhysicalPath(storageKey);
-
-        if (!File.Exists(fullPath))
+        var path = GetSafePath(storageKey);
+        if (!File.Exists(path))
             throw new FileNotFoundException($"Объект с ключом '{storageKey}' не найден в бакете хранилища.");
 
-        Stream stream = new FileStream(
-            fullPath,
-            FileMode.Open,
-            FileAccess.Read,
-            FileShare.Read,
-            bufferSize: 65536,
-            useAsync: true);
-
-        return Task.FromResult(stream);
+        return Task.FromResult<Stream>(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, useAsync: true));
     }
 
-    public Task DeleteAsync(string storageKey, CancellationToken ct = default)
+    private string GetSafePath(string storageKey)
     {
-        var fullPath = GetSafePhysicalPath(storageKey);
-
-        if (File.Exists(fullPath))
-            File.Delete(fullPath);
-
-        return Task.CompletedTask;
-    }
-
-    private string GetSafePhysicalPath(string storageKey)
-    {
-        var relativePath = storageKey.Replace('/', Path.DirectorySeparatorChar);
-        var fullPath = Path.GetFullPath(Path.Combine(_bucketRootPath, relativePath));
-
-        if (!fullPath.StartsWith(_bucketRootPath, StringComparison.OrdinalIgnoreCase))
+        var path = Path.GetFullPath(Path.Combine(_root, storageKey.Replace('/', Path.DirectorySeparatorChar)));
+        if (!path.StartsWith(_root, StringComparison.OrdinalIgnoreCase))
             throw new UnauthorizedAccessException("Недопустимый ключ объекта хранилища.");
-
-        return fullPath;
+        return path;
     }
 }

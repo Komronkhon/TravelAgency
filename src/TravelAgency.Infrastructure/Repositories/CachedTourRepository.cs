@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Logging;
 using TravelAgency.Application.Interfaces;
@@ -7,12 +7,11 @@ using TravelAgency.Domain.Entities;
 namespace TravelAgency.Infrastructure.Repositories;
 
 public sealed class CachedTourRepository(
-    TourRepository innerRepository,
+    TourRepository inner,
     IDistributedCache cache,
     ILogger<CachedTourRepository> logger) : ITourRepository
 {
-    private const string AllToursCacheKey = "tours:all";
-    private static string GetTourCacheKey(Guid id) => $"tours:{id}";
+    private const string AllToursKey = "tours:all";
 
     private static readonly DistributedCacheEntryOptions CacheOptions = new()
     {
@@ -20,24 +19,17 @@ public sealed class CachedTourRepository(
         SlidingExpiration = TimeSpan.FromMinutes(2)
     };
 
-    public async Task<Tour?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
-    {
-        return await innerRepository.GetByIdAsync(id, cancellationToken);
-    }
+    public Task<Tour?> GetByIdAsync(Guid id, CancellationToken ct = default) => inner.GetByIdAsync(id, ct);
 
-    public async Task<IEnumerable<Tour>> GetAllAsync(CancellationToken cancellationToken = default)
+    public async Task<IEnumerable<Tour>> GetAllAsync(CancellationToken ct = default)
     {
         try
         {
-            var cachedJson = await cache.GetStringAsync(AllToursCacheKey, cancellationToken);
-            if (!string.IsNullOrEmpty(cachedJson))
+            var json = await cache.GetStringAsync(AllToursKey, ct);
+            if (!string.IsNullOrEmpty(json) && JsonSerializer.Deserialize<List<TourCacheModel>>(json) is { } cached)
             {
-                logger.LogInformation("CACHE HIT (Redis): Список туров успешно прочитан из кеша за ~1 мс.");
-                var cachedItems = JsonSerializer.Deserialize<List<TourCacheModel>>(cachedJson);
-                if (cachedItems is not null)
-                {
-                    return cachedItems.Select(m => m.ToDomain()).ToList();
-                }
+                logger.LogInformation("CACHE HIT (Redis): Список туров успешно прочитан из кеша.");
+                return cached.Select(m => m.ToDomain()).ToList();
             }
         }
         catch (Exception ex)
@@ -46,13 +38,11 @@ public sealed class CachedTourRepository(
         }
 
         logger.LogInformation("CACHE MISS: Читаем список туров из MS SQL Server и сохраняем в Redis.");
-        var tours = (await innerRepository.GetAllAsync(cancellationToken)).ToList();
+        var tours = (await inner.GetAllAsync(ct)).ToList();
 
         try
         {
-            var cacheModels = tours.Select(TourCacheModel.FromDomain).ToList();
-            var serialized = JsonSerializer.Serialize(cacheModels);
-            await cache.SetStringAsync(AllToursCacheKey, serialized, CacheOptions, cancellationToken);
+            await cache.SetStringAsync(AllToursKey, JsonSerializer.Serialize(tours.Select(TourCacheModel.FromDomain)), CacheOptions, ct);
         }
         catch (Exception ex)
         {
@@ -62,24 +52,23 @@ public sealed class CachedTourRepository(
         return tours;
     }
 
-    public async Task AddAsync(Tour tour, CancellationToken cancellationToken = default)
+    public async Task AddAsync(Tour tour, CancellationToken ct = default)
     {
-        await innerRepository.AddAsync(tour, cancellationToken);
-        await InvalidateCacheAsync(tour.Id, cancellationToken);
+        await inner.AddAsync(tour, ct);
+        await InvalidateAsync(tour.Id, ct);
     }
 
-    public async Task UpdateAsync(Tour tour, CancellationToken cancellationToken = default)
+    public async Task UpdateAsync(Tour tour, CancellationToken ct = default)
     {
-        await innerRepository.UpdateAsync(tour, cancellationToken);
-        await InvalidateCacheAsync(tour.Id, cancellationToken);
+        await inner.UpdateAsync(tour, ct);
+        await InvalidateAsync(tour.Id, ct);
     }
 
-    private async Task InvalidateCacheAsync(Guid tourId, CancellationToken ct)
+    private async Task InvalidateAsync(Guid tourId, CancellationToken ct)
     {
         try
         {
-            await cache.RemoveAsync(AllToursCacheKey, ct);
-            await cache.RemoveAsync(GetTourCacheKey(tourId), ct);
+            await cache.RemoveAsync(AllToursKey, ct);
             logger.LogInformation("CACHE INVALIDATED: Сброшен кеш Redis после изменения тура {TourId}.", tourId);
         }
         catch (Exception ex)
@@ -89,20 +78,16 @@ public sealed class CachedTourRepository(
     }
 
     private sealed record TourCacheModel(
-        Guid Id,
-        string Title,
-        string Destination,
-        decimal Price,
-        int AvailableSeats,
-        DateTime StartDate,
-        DateTime EndDate)
+        Guid Id, string Title, string Destination, decimal Price, int AvailableSeats, DateTime StartDate, DateTime EndDate)
     {
-        public static TourCacheModel FromDomain(Tour t) => new(t.Id, t.Title, t.Destination, t.Price, t.AvailableSeats, t.StartDate, t.EndDate);
+        public static TourCacheModel FromDomain(Tour t) =>
+            new(t.Id, t.Title, t.Destination, t.Price, t.AvailableSeats, t.StartDate, t.EndDate);
 
+        // Id имеет protected setter, поэтому восстанавливаем его через reflection.
         public Tour ToDomain()
         {
             var tour = new Tour(Title, Destination, Price, AvailableSeats, StartDate, EndDate);
-            typeof(Tour).GetProperty(nameof(Tour.Id))?.SetValue(tour, Id);
+            typeof(Tour).GetProperty(nameof(Tour.Id))!.SetValue(tour, Id);
             return tour;
         }
     }

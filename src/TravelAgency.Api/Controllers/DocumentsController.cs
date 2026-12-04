@@ -10,11 +10,8 @@ namespace TravelAgency.Api.Controllers;
 public sealed class DocumentsController(IDocubinetApplicationService docubinetService) : ApiControllerBase
 {
     [HttpPost("bookings/{bookingId:guid}/generate-voucher")]
-    public async Task<IActionResult> GenerateVoucher(Guid bookingId, CancellationToken ct)
-    {
-        var result = await docubinetService.GenerateBookingVoucherAsync(bookingId, ct);
-        return result.IsSuccess ? Ok(result.Value) : Problem(result.Error);
-    }
+    public async Task<IActionResult> GenerateVoucher(Guid bookingId, CancellationToken ct) =>
+        FromResult(await docubinetService.GenerateBookingVoucherAsync(bookingId, ct));
 
     [HttpPost("upload")]
     [Consumes("multipart/form-data")]
@@ -28,32 +25,21 @@ public sealed class DocumentsController(IDocubinetApplicationService docubinetSe
             return BadRequest("Файл не выбран или пуст.");
 
         await using var stream = file.OpenReadStream();
-        var result = await docubinetService.UploadDocumentAsync(
-            bookingId,
-            stream,
-            file.FileName,
-            file.ContentType,
-            category,
-            ct);
-
-        return result.IsSuccess ? Ok(result.Value) : Problem(result.Error);
+        return FromResult(await docubinetService.UploadDocumentAsync(bookingId, stream, file.FileName, file.ContentType, category, ct));
     }
 
     [HttpGet("{documentId:guid}/download")]
     public async Task<IActionResult> Download(Guid documentId, CancellationToken ct)
     {
         var result = await docubinetService.DownloadDocumentAsync(documentId, ct);
-
         if (result.IsFailure)
             return Problem(result.Error);
 
-        return File(result.Value.Stream, result.Value.ContentType, result.Value.FileName, enableRangeProcessing: true);
+        var (stream, fileName, contentType) = result.Value;
+        return File(stream, contentType, fileName, enableRangeProcessing: true);
     }
 
     [HttpGet("bookings/{bookingId:guid}")]
-    public async Task<IActionResult> GetByBooking(Guid bookingId, CancellationToken ct)
-    {
-        var docs = await docubinetService.GetBookingDocumentsAsync(bookingId, ct);
-        return Ok(docs);
-    }
+    public async Task<IActionResult> GetByBooking(Guid bookingId, CancellationToken ct) =>
+        Ok(await docubinetService.GetBookingDocumentsAsync(bookingId, ct));
 }

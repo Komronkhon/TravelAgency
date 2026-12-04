@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using TravelAgency.Domain.Entities;
 
 namespace TravelAgency.Infrastructure.Persistence;
@@ -10,10 +10,6 @@ public sealed class TravelAgencyDbContext(DbContextOptions<TravelAgencyDbContext
     public DbSet<Booking> Bookings => Set<Booking>();
     public DbSet<StoredDocument> StoredDocuments => Set<StoredDocument>();
 
-    protected override void OnModelCreating(ModelBuilder modelBuilder)
-    {
-        base.OnModelCreating(modelBuilder);
-
+    protected override void OnModelCreating(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(TravelAgencyDbContext).Assembly);
-    }
 }

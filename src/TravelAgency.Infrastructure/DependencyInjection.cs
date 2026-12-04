@@ -1,70 +1,50 @@
-﻿using Microsoft.EntityFrameworkCore;
+using MassTransit;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using TravelAgency.Application.Bookings;
-using TravelAgency.Application.Common.Diagnostics;
-using TravelAgency.Application.Documents;
 using TravelAgency.Application.Interfaces;
 using TravelAgency.Infrastructure.Authentication;
 using TravelAgency.Infrastructure.Documents;
+using TravelAgency.Infrastructure.Messaging;
 using TravelAgency.Infrastructure.Persistence;
 using TravelAgency.Infrastructure.Repositories;
 using TravelAgency.Infrastructure.Storage;
-using TravelAgency.Infrastructure.Messaging;
-using MassTransit;
 
 namespace TravelAgency.Infrastructure;
 
 public static class DependencyInjection
 {
-    public static IServiceCollection AddInfrastructure(
-        this IServiceCollection services,
-        IConfiguration configuration)
+    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddDbContext<TravelAgencyDbContext>(options =>
-            options.UseSqlServer(
-                configuration.GetConnectionString("DefaultConnection"),
-                b => b.MigrationsAssembly(typeof(TravelAgencyDbContext).Assembly.FullName)));
+        services.AddDbContext<TravelAgencyDbContext>(o => o.UseSqlServer(configuration.GetConnectionString("DefaultConnection")));
 
-        
-        services.AddScoped<ITourRepository, TourRepository>();
-        services.AddScoped<IUserRepository, UserRepository>();
-        services.AddSingleton<IJwtProvider, JwtProvider>();
-        services.AddScoped<IBookingRepository, BookingRepository>();
-        services.AddScoped<IDocumentRepository, DocumentRepository>();
-
-        services.AddScoped<IBookingApplicationService, BookingApplicationService>();
-        services.AddSingleton<IFileStorageService, LocalObjectStorageService>();
-        services.AddSingleton<IVoucherPdfGenerator, QuestPdfVoucherGenerator>();
-        services.AddScoped<IDocubinetApplicationService, DocubinetApplicationService>();
-
-        services.AddStackExchangeRedisCache(options =>
+        services.AddStackExchangeRedisCache(o =>
         {
-            options.Configuration = configuration.GetConnectionString("Redis") ?? "localhost:6379";
-            options.InstanceName = "TravelAgency:";
+            o.Configuration = configuration.GetConnectionString("Redis") ?? "localhost:6379";
+            o.InstanceName = "TravelAgency:";
         });
-        services.AddScoped<TourRepository>();
-        services.AddScoped<ITourRepository, CachedTourRepository>();
-        services.AddSingleton<TravelAgencyMetrics>();
 
-        services.AddScoped<IEventBus, MassTransitEventBus>();
+        services
+            .AddScoped<TourRepository>()
+            .AddScoped<ITourRepository, CachedTourRepository>()
+            .AddScoped<IUserRepository, UserRepository>()
+            .AddScoped<IBookingRepository, BookingRepository>()
+            .AddScoped<IDocumentRepository, DocumentRepository>()
+            .AddScoped<IEventBus, MassTransitEventBus>()
+            .AddSingleton<IJwtProvider, JwtProvider>()
+            .AddSingleton<IFileStorageService, LocalObjectStorageService>()
+            .AddSingleton<IVoucherPdfGenerator, QuestPdfVoucherGenerator>();
 
-        services.AddMassTransit(busConfigurator =>
+        services.AddMassTransit(bus =>
         {
-            busConfigurator.SetKebabCaseEndpointNameFormatter();
-
-            busConfigurator.AddConsumer<GenerateVoucherOnBookingCreatedConsumer>();
-
-            busConfigurator.UsingRabbitMq((context, cfg) =>
+            bus.SetKebabCaseEndpointNameFormatter();
+            bus.AddConsumer<GenerateVoucherOnBookingCreatedConsumer>();
+            bus.UsingRabbitMq((context, cfg) =>
             {
-                var rabbitHost = configuration["RabbitMq:Host"] ?? "localhost";
-                var rabbitUser = configuration["RabbitMq:Username"] ?? "admin";
-                var rabbitPass = configuration["RabbitMq:Password"] ?? "admin";
-
-                cfg.Host(rabbitHost, "/", h =>
+                cfg.Host(configuration["RabbitMq:Host"] ?? "localhost", "/", h =>
                 {
-                    h.Username(rabbitUser);
-                    h.Password(rabbitPass);
+                    h.Username(configuration["RabbitMq:Username"] ?? "admin");
+                    h.Password(configuration["RabbitMq:Password"] ?? "admin");
                 });
                 cfg.UseMessageRetry(r => r.Interval(3, TimeSpan.FromSeconds(2)));
                 cfg.ConfigureEndpoints(context);
